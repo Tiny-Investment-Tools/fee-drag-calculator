@@ -1,11 +1,22 @@
 // Fee drag: what a yearly fee on your balance costs you over the years,
 // compared with a cheaper fee and with no fee at all.
 // Runs entirely in the browser. Every input is kept in the page address so a
-// link reproduces exactly what you see.
+// link reproduces exactly what you see. touches.js (loaded first) reads typed
+// numbers, nudges them with the arrow keys and keeps the footnotes.
 (function () {
   "use strict";
 
   var FIELDS = ["a", "m", "y", "r", "fa", "fb"];
+  var BASE_TITLE = document.title;
+
+  // Replies for words typed instead of numbers, on top of the site-wide ones.
+  var WORDS = TIT.WORDS.concat([
+    { key: "bogle", re: /bogle|vanguard/, say: "Jack Bogle would want a number here, and a small one." },
+    { key: "yacht", re: /yacht/, say: "The customers are still waiting for theirs. Type a number." }
+  ]);
+  // Footnotes there are to find: the words above, the notes in render() and
+  // the epigraph.
+  TIT.counter(WORDS.length + 6);
 
   // Grow a balance month by month. Each month it earns its share of the yearly
   // return r, the fund takes its share of the yearly fee (so over a year it
@@ -51,12 +62,16 @@
 
   function read() {
     var v = {};
-    FIELDS.forEach(function (k) { v[k] = parseFloat($(k).value); });
+    FIELDS.forEach(function (k) { v[k] = TIT.parse($(k).value); });
     return v;
   }
 
   // Check inputs; return a plain-English problem or "".
   function problem(v) {
+    for (var k = 0; k < FIELDS.length; k++) {
+      var said = TIT.word($(FIELDS[k]).value, WORDS);
+      if (said) return said;
+    }
     var names = { a: "starting amount", m: "amount added each month", y: "years",
                   r: "return before fees", fa: "fee A", fb: "fee B" };
     for (var i = 0; i < FIELDS.length; i++) {
@@ -70,12 +85,36 @@
     return "";
   }
 
+  // Notes that appear when the numbers match a piece of history.
+  function notesFor(v, gapShare) {
+    var out = [], hi = Math.max(v.fa, v.fb), lo = Math.min(v.fa, v.fb);
+    if (hi >= 2) out.push({ key: "twoandtwenty", at: "hi",
+      html: "A 2% yearly fee is the first half of the hedge fund’s “2 and 20”: 2% of the money every year, plus 20% of the gains. " +
+        "Alfred Winslow Jones, who started the first hedge fund in 1949, took the 20%, which he likened to the cut Phoenician " +
+        "merchants kept from a successful voyage. The 2% came later. This calculator only counts the first half." });
+    if (v.y === 10 && hi - lo >= 1) out.push({ key: "bet", at: "gap",
+      html: "Ten years is how long Warren Buffett’s bet ran: an S&amp;P 500 index fund against five funds of hedge funds chosen by " +
+        "Protégé Partners, from 2008 to 2017. The index fund returned 7.1% a year; the funds of funds averaged 2.2% after their fees. " +
+        "The winnings went to Girls Inc. of Omaha." });
+    if (lo > 0 && lo <= 0.05) out.push({ key: "bogle", at: "lo",
+      html: "On 31 August 1976 Jack Bogle’s Vanguard launched the First Index Investment Trust, the first index fund for ordinary investors. " +
+        "Wall Street called it “Bogle’s folly”. It raised about $11 million, a fraction of what was hoped for. " +
+        "Fees like this one are what came of it." });
+    if (lo === 0) out.push({ key: "zero", at: "lo",
+      html: "A fee of exactly nothing existed from 2 August 2018, when Fidelity launched its ZERO index funds with a 0% expense ratio. " +
+        "Check what else you pay: a platform or adviser fee counts too." });
+    if (gapShare >= 0.25) out.push({ key: "tyranny", at: "gap",
+      html: "“The miracle of compounding returns is overwhelmed by the tyranny of compounding costs.” &mdash; Jack Bogle" });
+    return out;
+  }
+
   function render() {
     var v = read();
     var issue = problem(v);
     $("years").innerHTML = "";
     if (issue) {
       $("result").innerHTML = '<p class="warn">' + issue + "</p>";
+      document.title = BASE_TITLE;
       saveToAddress();
       return;
     }
@@ -86,19 +125,24 @@
     var Z = simulate(v.a, v.m, n, r, 0);
     var a = A[n - 1], b = B[n - 1], z = Z[n - 1];
 
+    var hiFee = Math.max(v.fa, v.fb) / 100, loFee = Math.min(v.fa, v.fb) / 100;
+    var hi = v.fa > v.fb ? a : b, lo = v.fa > v.fb ? b : a;
+    var gap = lo.balance - hi.balance;
+    var notes = TIT.notes(notesFor(v, lo.balance > 0 ? gap / lo.balance : 0));
+    var yearsWord = n + (n === 1 ? " year" : " years");
+
     var html;
     if (v.fa === v.fb) {
-      html = '<p class="answer">Both fees are ' + feePct(v.fa / 100) + ", so they end up the same: <b>" +
-        money(a.balance) + "</b> after " + n + (n === 1 ? " year" : " years") + ".</p>";
+      html = '<p class="answer">Both fees are ' + feePct(v.fa / 100) + notes.mark("hi") + notes.mark("lo") + ", so they end up the same: <b>" +
+        money(a.balance) + "</b> after " + yearsWord + ".</p>";
+      document.title = BASE_TITLE;
     } else {
-      var hi = v.fa > v.fb ? a : b, lo = v.fa > v.fb ? b : a;
-      var hiFee = Math.max(v.fa, v.fb) / 100, loFee = Math.min(v.fa, v.fb) / 100;
-      var gap = lo.balance - hi.balance;
-      html = '<p class="answer">After ' + n + (n === 1 ? " year" : " years") + ", the " + feePct(hiFee) +
-        " fee leaves you <b>" + money(gap) + "</b> less than the " + feePct(loFee) + " fee: " +
+      html = '<p class="answer">After ' + yearsWord + ", the " + feePct(hiFee) + notes.mark("hi") +
+        ' fee leaves you <b class="total">' + money(gap) + "</b>" + notes.mark("gap") + " less than the " + feePct(loFee) + notes.mark("lo") + " fee: " +
         money(hi.balance) + " instead of " + money(lo.balance) + ".</p>";
+      document.title = money(gap).replace("&minus;", "−") + " lost to fees - " + BASE_TITLE;
       if (lo.balance > 0) {
-        html += "<p>That's " + pct(gap / lo.balance) + " of what you'd have";
+        html += "<p>That’s " + pct(gap / lo.balance) + " of what you’d have";
         if (v.m > 0) {
           var yrs = num(gap / (v.m * 12), 1);
           html += ", or " + yrs + (yrs === "1.0" ? " year" : " years") + " of your monthly additions";
@@ -106,6 +150,7 @@
         html += ".</p>";
       }
     }
+    html += takes(r, hiFee, loFee);
 
     html += '<table class="facts compare"><thead><tr><th></th><th>Fee A, ' + feePct(v.fa / 100) +
       "</th><th>Fee B, " + feePct(v.fb / 100) + "</th><th>No fee</th></tr></thead><tbody>" +
@@ -119,9 +164,23 @@
         pct(netReturn(r, v.fb / 100), 2) + "</td><td>" + pct(r, 2) + "</td></tr>" +
       "</tbody></table>";
 
-    $("result").innerHTML = html;
+    $("result").innerHTML = html + notes.html;
     $("years").innerHTML = yearsTable(A, B, Z, n);
     saveToAddress();
+  }
+
+  // How much of each year's return the fee takes. A fee is charged on the
+  // whole balance, return included, so it takes fee x (1 + r) out of r.
+  function takes(r, hiFee, loFee) {
+    if (r <= 0 || hiFee === 0) return "";
+    var part = function (fee) { return fee * (1 + r) / r; };
+    var h = part(hiFee);
+    if (h >= 1) return '<p class="small">The ' + feePct(hiFee) + " fee is bigger than the " + pct(r, 1) +
+      " return, so the balance shrinks unless you keep adding to it.</p>";
+    var say = '<p class="small">Each year the ' + feePct(hiFee) + " fee takes " + pct(h, 0) + " of a " + pct(r, 1) + " return";
+    if (Math.round(1 / h) >= 2 && Math.abs(1 / h - Math.round(1 / h)) < 0.15) say += ", about 1 dollar in " + Math.round(1 / h);
+    if (loFee !== hiFee) say += loFee === 0 ? "; no fee takes none of it" : "; the " + feePct(loFee) + " fee takes " + pct(part(loFee), part(loFee) < 0.1 ? 1 : 0);
+    return say + ".</p>";
   }
 
   function netReturn(r, fee) { return (1 + r) * (1 - fee) - 1; }
@@ -149,7 +208,7 @@
 
   function saveToAddress() {
     var q = new URLSearchParams();
-    FIELDS.forEach(function (k) { if ($(k).value !== "") q.set(k, $(k).value); });
+    FIELDS.forEach(function (k) { if ($(k).value.trim() !== "") q.set(k, $(k).value.trim()); });
     history.replaceState(null, "", "?" + q.toString());
   }
 
@@ -157,26 +216,24 @@
     var q = new URLSearchParams(location.search);
     FIELDS.forEach(function (k) {
       var x = q.get(k);
-      if (x !== null && x !== "" && isFinite(parseFloat(x))) $(k).value = x;
+      if (x !== null && x !== "" && isFinite(TIT.parse(x))) $(k).value = x;
     });
   }
 
-  $("share").addEventListener("click", function () {
-    var done = function () {
-      $("shared").textContent = "Copied.";
-      setTimeout(function () { $("shared").textContent = ""; }, 2000);
-    };
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(location.href).then(done, function () {
-        $("shared").textContent = location.href;
-      });
-    } else {
-      $("shared").textContent = location.href;
-    }
+  $("share").addEventListener("click", function () { TIT.copy(location.href, $("shared")); });
+  $("copy").addEventListener("click", function () { TIT.copy(TIT.answerText($("result")), $("shared")); });
+  // The typical fees next to the boxes fill them in.
+  $("inputs").addEventListener("click", function (ev) {
+    var b = ev.target.closest("button[data-fee]");
+    if (!b) return;
+    $(b.getAttribute("data-fee")).value = b.getAttribute("data-v");
+    render();
   });
 
   $("inputs").addEventListener("input", render);
   $("inputs").addEventListener("submit", function (ev) { ev.preventDefault(); });
+  TIT.nudge($("inputs"), { a: "money", m: "money", y: 1, r: 0.5, fa: 0.05, fb: 0.01 });
+  TIT.epigraph("epigraph");
   loadFromAddress();
   render();
 
