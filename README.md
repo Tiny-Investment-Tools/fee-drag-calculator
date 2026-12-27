@@ -1,6 +1,6 @@
 # Fee Drag Calculator
 
-Day 5 of [Tiny Investment Tools](https://tinyinvestmenttools.xyz/). See how much
+Part of [Tiny Investment Tools](https://tinyinvestmenttools.xyz/). See how much
 a fund or adviser fee costs you over the years, including the growth you never
 get on the money it takes.
 
